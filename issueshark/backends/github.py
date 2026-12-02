@@ -283,20 +283,36 @@ class GithubBackend(BaseBackend):
         if user_url in self.people:
             return self.people[user_url]
 
-        raw_user = self._send_request(user_url)
-        name = raw_user['name']
-
-        if name is None:
-            name = raw_user['login']
-
-        email = raw_user['email']
-        if email is None:
+        # deleted users in github or invalid users in github
+        if user_url == 'https://api.github.com/users/invalid-email-address':
+            name = 'invalid-email-address'
+            login = 'invalid-email-address'
             email = 'null'
+        else:
+            try:
+                raw_user = self._send_request(user_url)
+            except requests.HTTPError as e:
+                if e.response is None or e.response.status_code != 404:
+                    raise
+                # Deleted/suspended or bot accounts (e.g. GitHub Copilot) return 404.
+                # Derive a placeholder person from the URL so collection does not abort.
+                login = user_url.rstrip('/').split('/')[-1]
+                name = 'deleted_%s' % login
+                email = 'null'
+            else:
+                login = raw_user['login']
+                name = raw_user['name']
+                if name is None:
+                    name = login
+
+                email = raw_user['email']
+                if email is None:
+                    email = 'null'
 
         people_id = People.objects(
             name=name,
             email=email
-        ).upsert_one(name=name, email=email, username=raw_user['login']).id
+        ).upsert_one(name=name, email=email, username=login).id
         self.people[user_url] = people_id
         return people_id
 
@@ -320,6 +336,9 @@ class GithubBackend(BaseBackend):
         while tries <= 3:
             logger.debug("Sending request to url: %s (Try: %s)" % (url, tries))
             resp = requests.get(url, headers=headers, proxies=self.config.get_proxy_dictionary(), auth=auth)
+
+            if resp.status_code == 404:
+                raise requests.HTTPError("404 Not Found for url %s" % url, response=resp)
 
             if resp.status_code != 200:
                 logger.error("Problem with getting data via url %s. Error: %s" % (url, resp.text))

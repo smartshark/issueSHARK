@@ -6,6 +6,7 @@ import datetime
 
 import logging
 import mock
+import requests
 from bson import ObjectId
 from mongoengine import connect
 import mongomock
@@ -422,6 +423,35 @@ class GithubBackendTest(unittest.TestCase):
 
         mongo_issue = Issue.objects(external_id='6131').all()
         self.assertEqual(2, len(mongo_issue))
+
+    def test_get_people_deleted_user(self):
+        gh_backend = GithubBackend(self.conf, self.issues_system_id, self.project_id, None)
+        not_found_err = requests.HTTPError('404', response=mock.Mock(status_code=404))
+        with mock.patch.object(gh_backend, '_send_request', side_effect=not_found_err):
+            people_id = gh_backend._get_people('https://api.github.com/users/Copilot')
+
+        person = People.objects.get(id=people_id)
+        self.assertEqual(person.name, 'deleted_Copilot')
+        self.assertEqual(person.username, 'Copilot')
+        self.assertEqual(person.email, 'null')
+        self.assertIn('https://api.github.com/users/Copilot', gh_backend.people)
+
+    def test_get_people_connection_error_raises(self):
+        gh_backend = GithubBackend(self.conf, self.issues_system_id, self.project_id, None)
+        with mock.patch.object(gh_backend, '_send_request', side_effect=requests.ConnectionError('dropped')):
+            with self.assertRaises(requests.ConnectionError):
+                gh_backend._get_people('https://api.github.com/users/Copilot')
+
+    def test_get_people_invalid_email_address_user(self):
+        gh_backend = GithubBackend(self.conf, self.issues_system_id, self.project_id, None)
+        with mock.patch.object(gh_backend, '_send_request') as send_request:
+            people_id = gh_backend._get_people('https://api.github.com/users/invalid-email-address')
+            send_request.assert_not_called()
+
+        person = People.objects.get(id=people_id)
+        self.assertEqual(person.name, 'invalid-email-address')
+        self.assertEqual(person.username, 'invalid-email-address')
+        self.assertEqual(person.email, 'null')
 
 
 
