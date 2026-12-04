@@ -51,6 +51,7 @@ class JiraBackend(BaseBackend):
 
         logger.setLevel(self.debug_level)
         self.people = {}
+        self.parent_issues = {}
         self.jira_client = None
 
         self.jira_mongo_terminology_mapping = {
@@ -106,8 +107,10 @@ class JiraBackend(BaseBackend):
         # Get last modification date (since then, we will collect bugs)
         query = self._create_issue_query()
 
-        # We search our intital set of issues
-        issues = self.jira_client.search_issues(query, startAt=0, maxResults=50, fields='summary')
+        if self.jira_client._is_cloud:
+            issues = self.jira_client.enhanced_search_issues(query, maxResults=50, fields='summary')
+        else:
+            issues = self.jira_client.search_issues(query, startAt=0, maxResults=50, fields='summary')
         logger.debug('Found %d issues via url %s' % (
             len(issues),
             self.jira_client._get_url('search?jql=%s&startAt=0&maxResults=50' % quote_plus(query))
@@ -117,20 +120,21 @@ class JiraBackend(BaseBackend):
         if len(issues) == 0:
             logger.info('No new issues found. Exiting...')
             sys.exit(0)
-
         # Otherwise, go through all issues
-        processed_results = 50
-        while processed_results < 51:
+        processed_results = 0
+        while len(issues) > 0:
             logger.info("Processing %d issues..." % len(issues))
             for issue in issues:
                 self._process_issue(issue.key)
             # Go through the next issues
-            issues = self.jira_client.search_issues(query, startAt=processed_results, maxResults=50, fields='summary')
-            logger.debug('Found %d issues via url %s' %
-                         (len(issues), self.jira_client._get_url('search?jql=%s&startAt=%d&maxResults=50' %
-                                                                (quote_plus(query), processed_results))))
-            print('wow')
-            processed_results += 50
+            if self.jira_client._is_cloud:
+                token = getattr(issues, 'nextPageToken', None)
+                if not token:
+                    break
+                issues = self.jira_client.enhanced_search_issues(query, nextPageToken=token, maxResults=50, fields='summary')
+            else:
+                processed_results += len(issues)
+                issues = self.jira_client.search_issues(query, startAt=processed_results, maxResults=50, fields='summary')
         self.save_issues()
         self.link_issues()
 
@@ -153,8 +157,8 @@ class JiraBackend(BaseBackend):
                 if isinstance(link_issue['issue_id'], str):
                     link_issue['issue_id'] = self._get_issue_id_by_external_id(link_issue['issue_id'])
                     issue.save()
-            if isinstance(issue.parent_issue_id, str):
-                issue.parent_issue_id = self._get_issue_id_by_external_id(issue.parent_issue_id)
+            if issue_id in self.parent_issues:
+                issue.parent_issue_id = self._get_issue_id_by_external_id(self.parent_issues[issue_id])
                 issue.save()
             if issue_id not in self.parsed_issues['events']:
                 continue
@@ -286,8 +290,9 @@ class JiraBackend(BaseBackend):
             new_comment = IssueComment(
                 external_id=comment.id,
                 created_at=created_at,
-                author_id=self._get_people(comment.author.name, self._get_user_email(comment.author),
-                                           comment.author.displayName),
+                author_id=self._get_people(getattr(comment.author, 'name', None) or getattr(comment.author, 'accountId', None), 
+                                            self._get_user_email(comment.author),
+                                            comment.author.displayName),
                 comment=comment.body,
             )
             logger.debug('Resulting comment: %s' % new_comment)
@@ -415,7 +420,9 @@ class JiraBackend(BaseBackend):
         :param jira_issue_fields: fields of the original jira issue
         :param at_name_jira: attribute name that should be returned
         """
-        return jira_issue_fields.parent.key
+        if jira_issue_fields.parent is not None:
+            self.parent_issues[self.issue_id] = jira_issue_fields.parent.key
+        return None
 
     def _parse_author_details(self, jira_issue_fields, at_name_jira):
         """
@@ -426,7 +433,8 @@ class JiraBackend(BaseBackend):
         """
         people = getattr(jira_issue_fields, at_name_jira)
         if people is not None:
-            return self._get_people(people.name, self._get_user_email(people), people.displayName)
+            return self._get_people(getattr(people, 'name', None) or getattr(people, 'accountId', None), 
+                                    self._get_user_email(people), people.displayName)
         return None
 
     def _parse_array_field(self, jira_issue_fields, at_name_jira):
@@ -551,8 +559,9 @@ class JiraBackend(BaseBackend):
             # It can happen that an event does not have an author (e.g., ZOOKEEPER-2218)
             author_id = None
             if hasattr(history, 'author'):
-                author_id = self._get_people(history.author.name, name=history.author.displayName,
-                                             email=self._get_user_email(history.author))
+                author_id = self._get_people(getattr(history.author, 'name', None) or getattr(history.author, 'accountId', None), 
+                                            name=history.author.displayName,
+                                            email=self._get_user_email(history.author))
 
             for jira_event in history.items:
                 logger.debug('Processing changelog entry: %s' % vars(jira_event))
@@ -692,7 +701,7 @@ class JiraBackend(BaseBackend):
 
         # It can happen that a user is no longer available
         try:
-            return self.jira_client.find('user?username={0}', username)
+            return self.jira_client.user(username)
         except JIRAError:
             return None
 
