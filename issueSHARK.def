@@ -1,0 +1,15 @@
+Bootstrap: docker
+From: python:3.11-slim-bookworm
+
+%files
+    issueshark /issueSHARK/issueshark
+    setup.py /issueSHARK/setup.py
+    main.py /issueSHARK/main.py
+    loggerConfiguration.json /issueSHARK/loggerConfiguration.json
+
+%post
+    apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        && rm -rf /var/lib/apt/lists/*
+
+    pip install --no-cache-dir /issueSHARK

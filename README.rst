@@ -68,6 +68,34 @@ via setup.py
 	$ sudo python3.5 ~/issueSHARK/setup.py install
 
 
+Container & SLURM Packaging
+===========================
+
+Standalone Container
+--------------------
+
+**issueSHARK** can be built standalone from ``Containerfile`` (based on ``python:3.11-slim-bookworm``):
+
+.. code-block:: bash
+
+	$ podman build -f Containerfile -t issueshark:latest .
+
+Pass ``--build-arg PYCOSHARK_SPEC="git+https://github.com/<user>/pycoSHARK.git@<ref>"`` to override ``pycoSHARK`` during the build.
+
+serverSHARK / Apptainer Plugin
+------------------------------
+
+For SLURM execution via **serverSHARK**, build the plugin archive with:
+
+.. code-block:: bash
+
+	$ cd plugin_packaging && ./build_plugin.sh
+
+- ``plugin_packaging/install.sh`` builds ``issueshark.sif`` from ``issueSHARK.def`` using ``/shared/$USER/.apptainer`` and ``/local/$USER/apptainer_{tmp,cache}``.
+- ``plugin_packaging/execute.sh`` runs ``apptainer exec --no-home`` against ``issueshark.sif`` and optionally binds ``PYCOSHARK_DEV`` for local ``pycoSHARK`` debugging.
+- ``plugin_packaging/info.json`` pre-configures SLURM defaults (``queue: "general"``, ``cores_per_job: 1``, ``time_limit: "06:00:00"``, ``mem: "8G"``).
+
+
 
 .. NOTE::
 	It is advisable to change the location, where the logs are written to.
