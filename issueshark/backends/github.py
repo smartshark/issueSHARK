@@ -53,6 +53,7 @@ class GithubBackend(BaseBackend):
 
         logger.setLevel(self.debug_level)
         self.people = {}
+        self.commit_ids = {}
 
     def process(self):
         """
@@ -112,6 +113,12 @@ class GithubBackend(BaseBackend):
                 page_number += 1
 
             issues = self.get_issues(pagecount=page_number, since=since)
+
+        missing_commits = list(self.commit_ids.values()).count(None)
+        if missing_commits:
+            logger.warning("%s of %s commits referenced by events are not stored for this project. They belong to other "
+                           "repositories, or vcsSHARK was not executed before issueSHARK."
+                           % (missing_commits, len(self.commit_ids)))
 
         self.save_issues()
 
@@ -183,7 +190,7 @@ class GithubBackend(BaseBackend):
         """
         # Get all events to the corresponding issue
         target_url = '%s/%s/events' % (self.config.tracking_url, self.issue_id)
-        events = self._send_request(target_url)
+        events = self._get_all_pages(target_url)
 
         # Go through all events and create mongo objects from it
         events_to_store = []
@@ -201,9 +208,7 @@ class GithubBackend(BaseBackend):
             new_event = IssueEvent(external_id=str(raw_event['id']), created_at=created_at, status=raw_event['event'])
 
             if raw_event['commit_id'] is not None:
-                # It can happen that a commit from another repository references this issue. Therefore, we can not
-                # find the commit, as it is not part of THIS repository
-                new_event.commit_sha = raw_event['commit_id']
+                new_event.commit_id = self._get_commit_id(raw_event['commit_id'])
             if 'actor' in raw_event and raw_event['actor'] is not None:
                 new_event.author_id = self._get_people(raw_event['actor']['url'])
 
@@ -262,7 +267,7 @@ class GithubBackend(BaseBackend):
         """
         # Get all the comments for the corresponding issue
         target_url = '%s/%s/comments' % (self.config.tracking_url, self.issue_id)
-        comments = self._send_request(target_url)
+        comments = self._get_all_pages(target_url)
 
         # Go through all comments
         for raw_comment in comments:
@@ -304,6 +309,39 @@ class GithubBackend(BaseBackend):
 
         issues = self._send_request(target_url)
         return issues
+
+    def _get_all_pages(self, url):
+        """
+        Gets all entries of a list from the github API, which returns at most 100 entries per request
+
+        :param url: url of the list
+        """
+        entries = []
+        page_number = 1
+        while True:
+            page = self._send_request('%s?per_page=100&page=%s' % (url, page_number))
+            entries.extend(page)
+            if len(page) < 100:
+                return entries
+            page_number += 1
+
+    def _get_commit_id(self, revision_hash):
+        """
+        Gets the id of a commit that was collected by vcsSHARK for this project
+
+        Returns None if there is no such commit, because commits of other repositories (e.g., forks) can also
+        reference an issue.
+
+        :param revision_hash: revision hash of the commit
+        """
+        if revision_hash not in self.commit_ids:
+            vcs_system_ids = [system.id for system in VCSSystem.objects(project_id=self.project_id).only('id')]
+            try:
+                commit_id = Commit.objects(vcs_system_ids__in=vcs_system_ids, revision_hash=revision_hash).only('id').get().id
+            except DoesNotExist:
+                commit_id = None
+            self.commit_ids[revision_hash] = commit_id
+        return self.commit_ids[revision_hash]
 
     def _get_people(self, user_url):
         """

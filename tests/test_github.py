@@ -11,7 +11,7 @@ from mongoengine import connect
 import mongomock
 import mongoengine
 from issueshark.backends.github import GithubBackend
-from pycoshark.mongomodels import IssueSystem, Project, Issue, IssueEvent, IssueComment, People
+from pycoshark.mongomodels import Commit, IssueSystem, Project, Issue, IssueEvent, IssueComment, People, VCSSystem
 
 class ConfigMock(object):
     def __init__(self, db_user, db_password, db_database, db_hostname, db_port, db_authentication, project_name,
@@ -423,5 +423,51 @@ class GithubBackendTest(unittest.TestCase):
         mongo_issue = Issue.objects(external_id='6131').all()
         self.assertEqual(2, len(mongo_issue))
 
+    @mock.patch('issueshark.backends.github.GithubBackend._send_request')
+    @mock.patch('issueshark.backends.github.GithubBackend._get_people')
+    def test_store_comments_and_events_of_all_pages(self, mock_people, mock_request):
+        mock_people.return_value = ObjectId('5899f79cfc263613115e5ccb')
+        events = [dict(self.events_issue_6131[0], id=i) for i in range(101)]
+        comments = [dict(self.comments_issue_6131[0], id=i) for i in range(200)]
+        pages = {
+            'http://blub.de/6131/events?per_page=100&page=1': events[:100],
+            'http://blub.de/6131/events?per_page=100&page=2': events[100:],
+            'http://blub.de/6131/comments?per_page=100&page=1': comments[:100],
+            'http://blub.de/6131/comments?per_page=100&page=2': comments[100:],
+            'http://blub.de/6131/comments?per_page=100&page=3': [],
+        }
+        mock_request.side_effect = lambda url: pages[url]
 
+        gh_backend = GithubBackend(self.conf, self.issues_system_id, self.project_id, None)
+        mongo_issue = gh_backend.store_issue(self.issue_6131)
+        gh_backend._process_comments(mongo_issue)
+        gh_backend._process_events(mongo_issue)
+        gh_backend.save_issues()
 
+        self.assertEqual(101, IssueEvent.objects.count())
+        self.assertEqual(200, IssueComment.objects.count())
+
+    @mock.patch('issueshark.backends.github.GithubBackend._send_request')
+    @mock.patch('issueshark.backends.github.GithubBackend._get_people')
+    def test_store_commit_of_events(self, mock_people, mock_request):
+        """Only commits of the same project are referenced, also if another project has the same commit."""
+        mock_people.return_value = ObjectId('5899f79cfc263613115e5ccb')
+        Commit.drop_collection()
+        VCSSystem.drop_collection()
+        vcs_system_id = VCSSystem(project_id=self.project_id, url='http://blub.de',
+                                  repository_type='git', collection_date=datetime.datetime.now()).save().id
+        other_system_id = VCSSystem(project_id=ObjectId(), url='http://fork.de',
+                                    repository_type='git', collection_date=datetime.datetime.now()).save().id
+        commit_id = Commit(vcs_system_ids=[vcs_system_id], revision_hash='a' * 40).save().id
+        Commit(vcs_system_ids=[other_system_id], revision_hash='a' * 40).save()
+        Commit(vcs_system_ids=[other_system_id], revision_hash='b' * 40).save()
+        event = self.events_issue_6131[0]
+        mock_request.return_value = [dict(event, id=1, commit_id='a' * 40), dict(event, id=2, commit_id='b' * 40),
+                                     dict(event, id=3, commit_id=None)]
+
+        gh_backend = GithubBackend(self.conf, self.issues_system_id, self.project_id, None)
+        gh_backend._process_events(gh_backend.store_issue(self.issue_6131))
+        gh_backend.save_issues()
+
+        self.assertEqual([commit_id, None, None], [e.commit_id for e in IssueEvent.objects.order_by('+external_id')])
+        self.assertEqual({'a' * 40: commit_id, 'b' * 40: None}, gh_backend.commit_ids)
