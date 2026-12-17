@@ -60,7 +60,7 @@ def start():
     parser.add_argument('-PU', '--proxy-user', help='Username to use the proxy (HTTP Basic Auth)', default=None)
     parser.add_argument('-iU', '--issue-user', help='Username to use the issue tracking system', default=None)
     parser.add_argument('-iP', '--issue-password', help='Password to use the issue tracking system', default=None)
-    parser.add_argument('--debug', help='Sets the debug level.', default='DEBUG',
+    parser.add_argument('--debug', help='Sets the debug level.', default='INFO',
                         choices=['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'])
     parser.add_argument('-t', '--token', help='Token for accessing.', default=None)
 
@@ -76,6 +76,7 @@ def start():
         issueshark.start(cfg)
     except(KeyboardInterrupt, Exception) as e:
         logger.error(f"Program did not run successfully. Reason:{e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ if not sys.version_info[0] == 3:
 
 setup(
     name='issueSHARK',
-    version='3.0.0',
+    version='3.0.1',
     author='Fabian Trautsch',
     author_email='trautsch@cs.uni-goettingen.de',
     description='Collect data from issue tracking systems',

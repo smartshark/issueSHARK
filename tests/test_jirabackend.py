@@ -346,6 +346,29 @@ class JiraBackendTest(unittest.TestCase):
         self.assertEqual(event.created_at, datetime.datetime(2014, 2, 24, 17, 43, 46, 87000))
         self.assertEqual(event.author_id, cmerrick_user.id)
 
+    @mock.patch('issueshark.backends.jirabackend.JiraBackend._get_user')
+    def test_link_issues_creates_issues_only_for_references(self, get_user_mock):
+        get_user_mock.side_effect = [jira.resources.User(options=None, session=None, raw=self.user1),
+                                     jira.resources.User(options=None, session=None, raw=self.user2)]
+        new_jira_backend = JiraBackend(self.conf, self.issues_system_id, self.project_id, None)
+
+        issue = jira.resources.Issue(options=None, session=None, raw=self.issue_drill_138)
+        new_jira_backend._store_jira_issue(issue)
+        new_jira_backend._store_events(issue, None)
+        new_jira_backend.save_issues()
+        new_jira_backend.link_issues()
+
+        for external_id in Issue.objects.distinct('external_id'):
+            self.assertRegex(external_id, r'^[A-Z]+-[0-9]+$')
+
+        stored_issue = Issue.objects(external_id='DRILL-138').get()
+        status_event = IssueEvent.objects(issue_id=stored_issue.id, status='status', new_value='Resolved').get()
+        self.assertEqual(status_event.old_value, 'Reopened')
+
+        parent_event = IssueEvent.objects(issue_id=stored_issue.id, status='parent_issue_id').get()
+        self.assertEqual(parent_event.old_value, Issue.objects(external_id='ZOOKEEPER-232').get().id)
+        self.assertEqual(parent_event.new_value, Issue.objects(external_id='ZOOKEEPER-231').get().id)
+
     def test_store_events_two_times(self):
         new_jira_backend = JiraBackend(self.conf, self.issues_system_id, self.project_id, None)
 
@@ -450,7 +473,7 @@ class JiraBackendTest(unittest.TestCase):
         self.assertListEqual(stored_issue.fix_versions, ['0.1.0-m1'])
         self.assertEqual(stored_issue.assignee_id, assignee.id)
         self.assertListEqual(stored_issue.issue_links, [])
-        self.assertEqual(stored_issue.parent_issue_id, 'DRILL-37')
+        self.assertEqual(new_jira_backend.parent_issues['DRILL-38'], 'DRILL-37')
         self.assertEqual(stored_issue.original_time_estimate, None)
         self.assertEqual(stored_issue.environment, None)
         self.assertEqual(stored_issue.platform, None)
@@ -482,7 +505,7 @@ class JiraBackendTest(unittest.TestCase):
         self.assertListEqual(stored_issue.fix_versions, ['0.1.0-m1'])
         self.assertEqual(stored_issue.assignee_id, assignee.id)
         self.assertListEqual(stored_issue.issue_links, [])
-        self.assertEqual(stored_issue.parent_issue_id, 'DRILL-37')
+        self.assertEqual(new_jira_backend.parent_issues['DRILL-38'], 'DRILL-37')
         self.assertEqual(stored_issue.original_time_estimate, None)
         self.assertEqual(stored_issue.environment, None)
         self.assertEqual(stored_issue.platform, None)
@@ -509,7 +532,7 @@ class JiraBackendTest(unittest.TestCase):
         self.assertListEqual(stored_issue.fix_versions, ['0.1.0-m1'])
         self.assertEqual(stored_issue.assignee_id, assignee.id)
         self.assertListEqual(stored_issue.issue_links, [])
-        self.assertEqual(stored_issue.parent_issue_id, 'DRILL-37')
+        self.assertEqual(new_jira_backend.parent_issues['DRILL-38'], 'DRILL-37')
         self.assertEqual(stored_issue.original_time_estimate, None)
         self.assertEqual(stored_issue.environment, None)
         self.assertEqual(stored_issue.platform, None)

@@ -167,10 +167,11 @@ class JiraBackend(BaseBackend):
                     event = IssueEvent.objects.get(issue_id=issue.id, external_id=item_id)
                 except DoesNotExist:
                     continue
-                if isinstance(event.new_value, str):
+                # Plain strings are issue keys only for the parent; other fields store their text (e.g. status "Closed").
+                if event.status == 'parent_issue_id' and isinstance(event.new_value, str):
                     external_id = event.new_value
                     event.new_value = self._get_issue_id_by_external_id(external_id)
-                if isinstance(event.old_value, str):
+                if event.status == 'parent_issue_id' and isinstance(event.old_value, str):
                     external_id = event.old_value
                     event.old_value = self._get_issue_id_by_external_id(external_id)
                 if isinstance(event.new_value, dict) and isinstance(event.new_value['issue_id'], str):

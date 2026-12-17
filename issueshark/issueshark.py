@@ -59,7 +59,9 @@ class IssueSHARK(object):
         last_system = IssueSystem.objects.filter(project_id=project_id).order_by('-collection_date').first()
         self.last_system_id = last_system.id if last_system else None
 
-        issue_system = IssueSystem(project_id=project_id, url=cfg.tracking_url, collection_date=datetime.now())
+        # The old backends (e.g. jiraOld) collect from the same type of system as the current ones.
+        issue_system = IssueSystem(project_id=project_id, url=cfg.tracking_url, collection_date=datetime.now(),
+                                   type=cfg.identifier.replace('Old', ''))
         issue_system.save()
 
         # Find correct backend

@@ -26,6 +26,12 @@
                "logical_type":"Date",
                "field_name":"collection_date",
                "desc": "Date on which data was gathered from this system"
+            },
+            {
+               "type":"StringType",
+               "logical_type":"Nominal",
+               "field_name":"type",
+               "desc": "Type of the issue system (github, jira, or bugzilla)"
             }
 
          ],

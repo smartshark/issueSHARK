@@ -170,7 +170,7 @@ class BaseBackend(metaclass=abc.ABCMeta):
             self.issues_diff[self.issue_id] = False
 
         if old:
-            diff = DeepDiff(t1=old.to_mongo().to_dict(), t2=new.to_mongo().to_dict(), exclude_paths=ex_path + ['_id'], ignore_order=True)
+            diff = DeepDiff(t1=old.to_mongo().to_dict(), t2=new.to_mongo().to_dict(), exclude_paths=ex_path + ["root['_id']"], ignore_order=True)
             if diff:
                 self.issues_diff[self.issue_id] = True
         else:

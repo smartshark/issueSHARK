@@ -97,12 +97,6 @@ For SLURM execution via **serverSHARK**, build the plugin archive with:
 
 
 
-.. NOTE::
-	It is advisable to change the location, where the logs are written to.
-	They can be changed in the **loggerConfiguration.json**. There are different file handlers defined.
-	Just change the "filename"-attribute to a location of your wish.
-
-
 Tests
 =====
 The tests of **issueSHARK** can be executed by calling
@@ -164,7 +158,7 @@ you can add them by:
 
 --ssl: enables ssl for the connection to the mongodb; Default: False
 
---debug <DEBUG_LEVEL>, -d <DEBUG_LEVEL>: Debug level (INFO, DEBUG, WARNING, ERROR); Default: DEBUG
+--debug <DEBUG_LEVEL>, -d <DEBUG_LEVEL>: Debug level (INFO, DEBUG, WARNING, ERROR); Default: INFO
 
 --project-name <PROJECT_NAME>: Name of the project, from which the data is collected; Required
 
